@@ -1,0 +1,11 @@
+# Python packages for the web server (Raspberry Pi OS Bookworm)
+flask
+werkzeug
+pillow
+numpy
+scipy
+opencv-python
+onnxruntime
+
+# Already installed with the PiCrawler image: picrawler, robot_hat, picamera2, piper
+# System tools: ffmpeg / ffplay, openssl

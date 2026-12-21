@@ -1,0 +1,12 @@
+{
+  "user": "pi",
+  "password": "CHANGE_ME",
+  "host": "0.0.0.0",
+  "port": 8443,
+  "http_port": 8080,
+  "ssl_cert": "certs/cert.pem",
+  "ssl_key": "certs/key.pem",
+  "fps": 12,
+  "quality": 70,
+  "camera_sleep_s": 30
+}

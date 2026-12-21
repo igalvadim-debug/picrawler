@@ -1,0 +1,9 @@
+# local secrets and runtime files: never commit
+config.json
+secret.py
+**secret*
+certs/
+__pycache__/
+*.pyc
+img_input.jpeg
+*.bak*

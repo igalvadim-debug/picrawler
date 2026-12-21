@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0e1116">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Пик">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<title>Пик — PiCrawler</title>
+<style>
+  :root { --bg:#0e1116; --card:#171c24; --line:#28303c; --txt:#e8edf3; --muted:#8b97a6;
+          --accent:#4aa8ff; --danger:#ff5b5b; --ok:#39c46e; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--txt);
+               font: 15px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { display:flex; flex-direction:column; max-width:560px; margin:0 auto;
+         padding: env(safe-area-inset-top) 10px calc(10px + env(safe-area-inset-bottom)); gap:10px; }
+  header { display:flex; align-items:center; justify-content:space-between; padding:10px 4px 0; }
+  header h1 { font-size:17px; margin:0; font-weight:650; letter-spacing:.2px; }
+  #dot { width:10px; height:10px; border-radius:50%; background:#5b6472; display:inline-block; margin-right:7px;
+         vertical-align:middle; transition:background .3s; }
+  #dot.on { background:var(--ok); } #dot.err { background:var(--danger); }
+  #status { color:var(--muted); font-size:13px; }
+  .hstat { display:flex; align-items:center; gap:10px; }
+  #batt { font-size:13px; font-weight:600; color:var(--ok); background:var(--card);
+          border:1px solid var(--line); border-radius:9px; padding:3px 8px; }
+  #batt:empty { display:none; }
+  #batt.warn { color:#ffc857; } #batt.low { color:var(--danger); }
+
+  .cam { position:relative; background:#000; border-radius:14px; overflow:hidden; aspect-ratio:4/3; flex:0 0 auto; }
+  .cam img { width:100%; height:100%; object-fit:cover; display:block; }
+  .cam .note { position:absolute; inset:auto 0 0 0; padding:6px 10px; font-size:12px; color:#fff;
+               background:linear-gradient(transparent, rgba(0,0,0,.65)); display:flex; justify-content:space-between; }
+  .cam .off { position:absolute; inset:0; display:none; align-items:center; justify-content:center;
+              color:var(--muted); font-size:14px; text-align:center; padding:20px; }
+  .cam.off .off { display:flex; }
+
+  .padwrap { display:flex; gap:10px; align-items:center; }
+  .pad { display:grid; grid-template-columns:repeat(3, 1fr); grid-template-rows:repeat(3, 62px);
+         gap:8px; flex:1; user-select:none; -webkit-user-select:none; touch-action:none; }
+  .pad button { border:1px solid var(--line); border-radius:14px; background:var(--card); color:var(--txt);
+                font-size:26px; display:flex; align-items:center; justify-content:center; touch-action:none; }
+  .pad button:active, .pad button.held { background:#26364a; border-color:var(--accent); }
+  .pad .ul { grid-area:1/1; } .pad .up { grid-area:1/2; } .pad .ur { grid-area:1/3; }
+  .pad .left { grid-area:2/1; } .pad .stop { grid-area:2/2; } .pad .right { grid-area:2/3; }
+  .pad .dl { grid-area:3/1; } .pad .down { grid-area:3/2; } .pad .dr { grid-area:3/3; }
+  .pad button[data-dir$="left"], .pad button[data-dir$="right"] { font-size:22px; }
+  .pad .ul, .pad .ur, .pad .dl, .pad .dr { font-size:22px; color:#c6d2df; }
+  .pad .stop  { background:#3a1c1c; border-color:#6b2b2b; color:#ffb4b4; font-size:13px; font-weight:700; }
+  .pad .stop:active { background:var(--danger); color:#fff; }
+  .pad button.on { background:#22402f; border-color:var(--ok); }
+
+  .actions { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
+  .actions button { border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt);
+                    padding:11px 4px; font-size:14px; font-weight:550; }
+  .actions button:active { background:#26364a; border-color:var(--accent); }
+  .actions button.stopall { background:#3a1c1c; border-color:#6b2b2b; color:#ffb4b4; }
+  .actions button.stopall:active { background:var(--danger); color:#fff; }
+  .poweroff { width:100%; border:1px solid #6b2b2b; border-radius:12px; background:#241417; color:#ffb4b4;
+              padding:10px 4px; font-size:14px; font-weight:600; }
+  .poweroff:active { background:var(--danger); color:#fff; }
+  .poweroff:disabled { opacity:.5; }
+  .musicrow { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--muted); }
+  .musicrow button { flex:0 0 40px; border:1px solid var(--line); border-radius:10px; background:var(--card);
+                     color:var(--txt); padding:8px 0; font-size:16px; }
+  .musicrow button:active { background:#26364a; }
+  .musicrow select { flex:1; min-width:0; border:1px solid var(--line); border-radius:10px; background:var(--card);
+                     color:var(--txt); padding:9px 10px; font-size:14px; }
+  .musicrow input[type=range] { flex:0 0 92px; accent-color:var(--accent); }
+  #mvolval { flex:0 0 36px; text-align:right; font-variant-numeric:tabular-nums; }
+
+  form.say { display:flex; gap:8px; }
+  form.say .mic { flex:0 0 52px; border:1px solid var(--line); border-radius:12px; background:var(--card);
+                  color:var(--txt); font-size:21px; padding:0; touch-action:none; user-select:none; -webkit-user-select:none; }
+  form.say .mic.rec { background:#5a1f1f; border-color:var(--danger); animation:pulse 1s infinite; }
+  form.say .mic:disabled { opacity:.4; }
+  @keyframes pulse { 50% { box-shadow:0 0 0 5px rgba(255,91,91,.25); } }
+  form.say input { flex:1; min-width:0; border:1px solid var(--line); border-radius:12px; background:var(--card);
+                   color:var(--txt); padding:12px 14px; font-size:16px; outline:none; }
+  form.say input:focus { border-color:var(--accent); }
+  form.say button { border:0; border-radius:12px; background:var(--accent); color:#04111f; font-weight:700;
+                    padding:0 18px; font-size:15px; }
+  form.say button:active { filter:brightness(.85); }
+
+  #log { flex:1 1 auto; min-height:120px; overflow-y:auto; background:var(--card); border:1px solid var(--line);
+         border-radius:14px; padding:10px; display:flex; flex-direction:column; gap:8px; }
+  #log:empty::before { content:"Пока тихо. Скажите роботу текстом или голосом — диалог появится здесь.";
+                       color:var(--muted); font-size:13px; }
+  .msg { max-width:86%; padding:8px 11px; border-radius:12px; font-size:14px; white-space:pre-wrap; word-break:break-word; }
+  .msg.you { align-self:flex-end; background:#1d3a5c; border-bottom-right-radius:4px; }
+  .msg.robot { align-self:flex-start; background:#1f2833; border-bottom-left-radius:4px; }
+  .msg .t { display:block; font-size:11px; color:var(--muted); margin-top:2px; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span id="dot"></span>Пик</h1>
+  <span class="hstat"><span id="batt" title="заряд аккумулятора"></span><span id="status">подключение…</span></span>
+</header>
+
+<div class="cam" id="camwrap">
+  <img id="cam" src="/stream" alt="Камера">
+  <div class="off" id="camoff">Видео недоступно.<br>Проверьте, что робот включён.</div>
+  <div class="note"><span>живое видео</span><span id="fps"></span></div>
+</div>
+
+<div class="padwrap">
+  <div class="pad" id="pad">
+    <button class="ul" data-dir="forward-left"   aria-label="вперёд-влево">↖</button>
+    <button class="up" data-dir="forward"        aria-label="вперёд">▲</button>
+    <button class="ur" data-dir="forward-right"  aria-label="вперёд-вправо">↗</button>
+    <button class="left" data-dir="left"         aria-label="влево">◀</button>
+    <button class="stop" data-dir="stop"         aria-label="стоп">СТОП</button>
+    <button class="right" data-dir="right"       aria-label="вправо">▶</button>
+    <button class="dl" data-dir="backward-left"  aria-label="назад-влево">↙</button>
+    <button class="down" data-dir="backward"     aria-label="назад">▼</button>
+    <button class="dr" data-dir="backward-right" aria-label="назад-вправо">↘</button>
+  </div>
+</div>
+
+<div class="actions">
+  <button data-act="sit">Сидеть</button>
+  <button data-act="stand">Встать</button>
+  <button data-act="wave">Помахать</button>
+  <button data-act="dance">Танец</button>
+  <button data-act="patrol">Патруль</button>
+  <button data-act="look up">Взгляд ↑</button>
+  <button data-act="look down">Взгляд ↓</button>
+  <button data-act="tuck rear">Зад поджать</button>
+  <button data-act="stop" class="stopall">Стоп</button>
+</div>
+
+<button type="button" id="powerbtn" class="poweroff">⏻ Выключить робота</button>
+
+<div class="musicrow">
+  <button type="button" id="mplay" aria-label="играть">▶</button>
+  <select id="music"><option value="">без музыки</option></select>
+  <input type="range" id="mvol" min="0" max="100" value="75" aria-label="громкость">
+  <span id="mvolval">75%</span>
+</div>
+
+<form class="say" id="sayform" autocomplete="off">
+  <button type="button" id="talk" class="mic" aria-label="Говорить" title="Нажмите, чтобы записать">🎤</button>
+  <input id="saytext" type="text" maxlength="500" placeholder="Сказать роботу…" enterkeyhint="send">
+  <button type="submit">Сказать</button>
+</form>
+
+<div id="log"></div>
+
+<script>
+(function () {
+  const $ = (s) => document.querySelector(s);
+  const cam = $("#cam"), camwrap = $("#camwrap"), dot = $("#dot"), statusEl = $("#status");
+  const logEl = $("#log"), sayform = $("#sayform"), saytext = $("#saytext"), fpsEl = $("#fps");
+  const battEl = $("#batt"), musicSel = $("#music");
+
+  // ── camera reconnect ────────────────────────────────────────────
+  let camRetry = null;
+  function camReconnect() {
+    if (camRetry) return;
+    camRetry = setTimeout(() => { camRetry = null; cam.src = "/stream?t=" + Date.now(); }, 2500);
+  }
+  cam.addEventListener("error", () => { camwrap.classList.add("off"); camReconnect(); });
+  cam.addEventListener("load", () => { camwrap.classList.remove("off"); });
+
+  // ── helpers ─────────────────────────────────────────────────────
+  async function postJSON(url, body) {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+                                 body: JSON.stringify(body) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
+    return data;
+  }
+
+  function flash(msg) { statusEl.textContent = msg; }
+
+  // ── music list for the dance dropdown ───────────────────────────
+  (async function loadMedia() {
+    try {
+      const r = await fetch("/media", { cache: "no-store" });
+      if (!r.ok) return;
+      const data = await r.json();
+      (data.music || []).forEach((name) => {
+        const o = document.createElement("option");
+        o.value = name; o.textContent = name;
+        musicSel.appendChild(o);
+      });
+    } catch (e) { /* dropdown stays with 'без музыки' */ }
+  })();
+
+  // ── actions ─────────────────────────────────────────────────────
+  async function sendAction(act) {
+    try {
+      const body = { action: act };
+      if (act === "dance" && musicSel.value) body.music = musicSel.value;
+      await postJSON("/action", body);
+      flash("▶ " + act + (act === "dance" && musicSel.value ? " ♪" : ""));
+    } catch (e) {
+      flash("ошибка: " + e.message);
+      if (String(e.message).indexOf("401") >= 0 || String(e.message).indexOf("HTTP") === 0) return;
+    }
+  }
+
+  // D-pad: tap an arrow -> walks continuously in that direction until СТОП.
+  // Tap another arrow while walking -> it steers (8 directions incl. diagonals).
+  const pad = $("#pad");
+  const DIR_RU = { "forward": "вперёд", "backward": "назад", "left": "влево", "right": "вправо",
+    "forward-left": "вперёд-влево", "forward-right": "вперёд-вправо",
+    "backward-left": "назад-влево", "backward-right": "назад-вправо" };
+  async function sendMove(dir) {
+    try {
+      await postJSON("/move", { dir });
+      flash(dir === "stop" ? "стоп" : "едет: " + (DIR_RU[dir] || dir));
+    } catch (e) {
+      flash("ошибка: " + e.message);
+    }
+  }
+  pad.querySelectorAll("button").forEach((btn) => {
+    btn.addEventListener("click", () => sendMove(btn.dataset.dir));
+    btn.addEventListener("contextmenu", (e) => e.preventDefault());
+  });
+
+  document.querySelectorAll(".actions button").forEach((btn) => {
+    btn.addEventListener("click", () => sendAction(btn.dataset.act));
+  });
+
+  // ── power off the Pi ────────────────────────────────────────────
+  const powerBtn = $("#powerbtn");
+  powerBtn.addEventListener("click", async () => {
+    if (!confirm("Выключить робота? Raspberry Pi завершит работу, и видео пропадёт.")) return;
+    powerBtn.disabled = true;
+    try {
+      await postJSON("/power", { action: "shutdown" });
+      flash("выключаюсь… пока!");
+    } catch (e) {
+      powerBtn.disabled = false;
+      flash("ошибка: " + e.message);
+    }
+  });
+
+  // ── music player: dropdown + ▶/⏹ + volume ───────────────────────
+  const mplay = $("#mplay"), mvol = $("#mvol"), mvolval = $("#mvolval");
+  let musicPlaying = null, volTimer = null, volInit = false;
+  function showMusic() { mplay.textContent = musicPlaying ? "⏹" : "▶"; }
+  mplay.addEventListener("click", async () => {
+    try {
+      if (musicPlaying) {
+        await postJSON("/music", { stop: true });
+        musicPlaying = null; flash("музыка стоп");
+      } else {
+        if (!musicSel.value) { flash("выбери трек в списке"); return; }
+        const r = await postJSON("/music", { name: musicSel.value, volume: +mvol.value });
+        musicPlaying = r.playing || null;
+        flash("♪ " + (musicPlaying || ""));
+      }
+      showMusic();
+    } catch (e) { flash("ошибка: " + e.message); }
+  });
+  mvol.addEventListener("input", () => {
+    mvolval.textContent = mvol.value + "%";
+    clearTimeout(volTimer);
+    volTimer = setTimeout(async () => {
+      try { await postJSON("/music", { volume: +mvol.value }); } catch (e) { flash("ошибка: " + e.message); }
+    }, 250);
+  });
+
+  // ── phone microphone: tap to record, tap again to send ──────────
+  // MediaRecorder (opus in webm/mp4) is much more reliable on phones than
+  // raw Web Audio capture; the Pi decodes it with ffmpeg.
+  const talk = $("#talk");
+  let rec = null, starting = false;
+
+  function setTalkUi(on) {
+    talk.classList.toggle("rec", on);
+    talk.textContent = on ? "■" : "🎤";
+  }
+
+  async function startRec() {
+    if (rec || starting) return;
+    starting = true;
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error("нужен HTTPS и разрешение на микрофон");
+      }
+      if (!window.MediaRecorder) throw new Error("браузер не умеет записывать звук");
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      let mime = "";
+      ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"].forEach((m) => {
+        if (!mime && window.MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) mime = m;
+      });
+      const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      const chunks = [];
+      recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        finishRec(chunks, recorder.mimeType || mime);
+      };
+      recorder.onerror = (e) => {
+        stream.getTracks().forEach((t) => t.stop());
+        rec = null; setTalkUi(false);
+        flash("ошибка записи: " + ((e.error && e.error.name) || "?"));
+      };
+      recorder.start(250);
+      const timer = setTimeout(() => { if (rec) stopRec(); }, 15000);
+      rec = { recorder, stream, timer };
+      setTalkUi(true);
+      flash("слушаю… нажмите ещё раз, чтобы отправить");
+    } catch (e) {
+      flash("микрофон: " + e.message);
+    } finally {
+      starting = false;
+    }
+  }
+
+  function stopRec() {
+    if (!rec) return;
+    const r = rec; rec = null;
+    clearTimeout(r.timer);
+    setTalkUi(false);
+    try { r.recorder.stop(); } catch (e) { r.stream.getTracks().forEach((t) => t.stop()); }
+  }
+
+  async function finishRec(chunks, mimeType) {
+    const blob = new Blob(chunks, { type: mimeType || "audio/webm" });
+    if (blob.size < 800) { flash("слишком коротко"); return; }
+    flash("распознаю…");
+    try {
+      const r = await fetch("/say_audio", {
+        method: "POST",
+        headers: { "Content-Type": blob.type || "application/octet-stream" },
+        body: blob,
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
+      if (data.text) { flash("услышал: " + data.text); setTimeout(poll, 500); }
+      else flash("не расслышал, попробуйте ещё");
+    } catch (e) {
+      flash("ошибка: " + e.message);
+    }
+  }
+
+  talk.addEventListener("click", () => { if (rec) stopRec(); else startRec(); });
+  talk.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  // ── text to robot ───────────────────────────────────────────────
+  sayform.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = saytext.value.trim();
+    if (!text) return;
+    saytext.value = "";
+    try {
+      await postJSON("/say", { text });
+      flash("сказано роботу; думает…");
+      setTimeout(poll, 400);
+    } catch (err) {
+      flash("ошибка: " + err.message);
+      saytext.value = text;
+    }
+  });
+
+  // ── dialog log + status ─────────────────────────────────────────
+  const fmtTime = (ts) => new Date(ts * 1000).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  let lastKey = "";
+  function renderLog(entries) {
+    const key = entries.map((m) => m.ts + m.role + m.text).join("|");
+    if (key === lastKey) return;
+    const atBottom = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 40;
+    lastKey = key;
+    logEl.innerHTML = "";
+    entries.forEach((m) => {
+      const d = document.createElement("div");
+      d.className = "msg " + (m.role === "robot" ? "robot" : "you");
+      d.textContent = m.text;
+      const t = document.createElement("span");
+      t.className = "t"; t.textContent = (m.role === "robot" ? "Пик · " : "вы · ") + fmtTime(m.ts);
+      d.appendChild(t);
+      logEl.appendChild(d);
+    });
+    if (atBottom) logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  let polling = false;
+  async function poll() {
+    if (polling) return;
+    polling = true;
+    try {
+      const [sayR, stR] = await Promise.all([
+        fetch("/say", { cache: "no-store" }),
+        fetch("/status", { cache: "no-store" }),
+      ]);
+      if (!sayR.ok) throw new Error("HTTP " + sayR.status);
+      const say = await sayR.json();
+      const st = await stR.json();
+      renderLog(say.log || []);
+      if (st.music) {
+        musicPlaying = st.music.playing || null;
+        showMusic();
+        if (!volInit) { volInit = true; mvol.value = st.music.volume; mvolval.textContent = st.music.volume + "%"; }
+      }
+      pad.querySelectorAll("button").forEach((b) => {
+        if (b.dataset.dir === "stop") return;
+        b.classList.toggle("on", b.dataset.dir === st.drive);
+      });
+      if (st.battery_percent !== null && st.battery_percent !== undefined) {
+        battEl.textContent = "🔋 " + st.battery_percent + "%";
+        battEl.title = "аккумулятор " + st.battery_voltage + " В";
+        battEl.className = st.battery_percent <= 20 ? "low" : (st.battery_percent <= 40 ? "warn" : "");
+      }
+      const age = st.frame_age;
+      if (st.camera === "sleep") fpsEl.textContent = "камера спит 💤";
+      else fpsEl.textContent = age === null || age === undefined ? "" : ("кадр " + age.toFixed(1) + " с назад");
+      if (st.speaking) { dot.className = "on"; statusEl.textContent = "говорит…"; }
+      else if (st.thinking) { dot.className = "on"; statusEl.textContent = "думает…"; }
+      else if (st.drive) { dot.className = "on"; statusEl.textContent = "едет: " + (DIR_RU[st.drive] || st.drive); }
+      else if (st.busy) { dot.className = "on"; statusEl.textContent = "выполняет движение…"; }
+      else if (st.camera === "sleep") { dot.className = "on"; statusEl.textContent = "на связи · камера спит"; }
+      else if (age !== null && age !== undefined && age < 2) { dot.className = "on"; statusEl.textContent = "на связи"; }
+      else if (age !== null && age !== undefined) { dot.className = "err"; statusEl.textContent = "камера молчит"; }
+      else { dot.className = "on"; statusEl.textContent = "на связи"; }
+    } catch (e) {
+      dot.className = "err"; statusEl.textContent = "нет связи с роботом";
+    } finally { polling = false; }
+  }
+  setInterval(poll, 2000);
+  poll();
+})();
+</script>
+</body>
+</html>

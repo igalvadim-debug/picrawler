@@ -1,0 +1,22 @@
+[Unit]
+Description=PiCrawler web control + phone voice (GigaAM-v4 STT, camera, servos)
+After=network-online.target sound.target freellmapi.service picrawler-voice.service
+Wants=network-online.target freellmapi.service
+Conflicts=picrawler-voice.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/home/pi/picrawler/examples
+Environment=PYTHONUNBUFFERED=1
+ExecStartPre=-/bin/systemctl stop picrawler-voice.service
+ExecStartPre=/usr/bin/python3 -c "from robot_hat.device import enable_speaker; enable_speaker()"
+ExecStart=/usr/bin/python3 /home/pi/picrawler/examples/web/web_main.py
+Restart=always
+RestartSec=10
+StandardInput=null
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

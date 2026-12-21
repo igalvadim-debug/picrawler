@@ -42,6 +42,7 @@ except ImportError:
     VERCEL_API_KEY = os.environ.get("VERCEL_API_KEY", "")
     DEEPSEEK_API_KEY = os.environ.get("DEEPSEEK_API_KEY", "")
 from server import CameraFeed, WebControl, load_config
+from net_manager import NetManager, DEFAULT_AP_SSID, DEFAULT_AP_PASSWORD
 
 GIGAAM_DIR = "/home/pi/gigaam"
 TARGET_SR = 16000
@@ -234,6 +235,11 @@ class WebRobot:
         self._stt = None
         self._stt_lock = threading.Lock()
         self._model_lock = threading.Lock()
+        # WiFi mode: Picrawler hotspot <-> local network (page dropdown, /network API)
+        self.net = NetManager(
+            ap_ssid=cfg.get("ap_ssid", DEFAULT_AP_SSID),
+            ap_password=cfg.get("ap_password", DEFAULT_AP_PASSWORD),
+        )
 
     # ── startup / shutdown ───────────────────────────────────────────
 
@@ -246,6 +252,9 @@ class WebRobot:
         self.web = WebControl(self, self.cfg)
         self.web.start()
         threading.Thread(target=self._warmup, name="warmup", daemon=True).start()
+        # restore the WiFi mode chosen on the page (client networks do not
+        # auto-reconnect after a manual switch; AP profile is applied here too)
+        threading.Thread(target=self.net.restore_on_boot, name="net-restore", daemon=True).start()
 
     def _init_camera(self):
         from picamera2 import Picamera2
@@ -327,6 +336,22 @@ class WebRobot:
             "music": self.music_state(),
             "camera": "sleep" if (self.feed is not None and self.feed.sleeping) else "on",
         }
+
+    # ── WiFi mode (access point <-> local network) ───────────────────
+
+    def net_status(self):
+        try:
+            return self.net.status()
+        except Exception as exc:
+            return {"mode": None, "error": str(exc)}
+
+    def net_apply(self, mode, ssid=None, password=None):
+        """Switch the WiFi; returns status dict. Raises ValueError/RuntimeError."""
+        st = self.net.apply_mode(mode, ssid=ssid, password=password)
+        self._log("app", "сеть: %s" % ("точка доступа " + self.net.ap_ssid
+                                       if st.get("mode") == "ap" else "локальная сеть"))
+        print("[net] switched to %s (%s)" % (st.get("mode"), st.get("url")), flush=True)
+        return st
 
     # ── power off (page button) ──────────────────────────────────────
 

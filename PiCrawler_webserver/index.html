@@ -73,6 +73,23 @@
   .musicrow input[type=range] { flex:0 0 92px; accent-color:var(--accent); }
   #mvolval { flex:0 0 36px; text-align:right; font-variant-numeric:tabular-nums; }
 
+  .netbox { border:1px solid var(--line); border-radius:14px; background:var(--card); padding:8px 10px;
+            display:flex; flex-direction:column; gap:8px; }
+  .netbox summary { font-size:13px; font-weight:600; color:var(--muted); cursor:pointer; list-style:none;
+                     display:flex; align-items:center; justify-content:space-between; }
+  .netbox summary::after { content:"▾"; transition:transform .2s; }
+  .netbox[open] summary::after { transform:rotate(180deg); }
+  #netmode-badge { font-size:12px; font-weight:550; color:var(--txt); }
+  .netrow { display:flex; gap:8px; align-items:center; }
+  .netrow select, .netrow input { flex:1; min-width:0; border:1px solid var(--line); border-radius:10px;
+                                   background:var(--bg); color:var(--txt); padding:9px 10px; font-size:14px; }
+  .netrow button { flex:0 0 auto; border:0; border-radius:10px; background:var(--accent); color:#04111f;
+                   font-weight:700; padding:9px 14px; font-size:14px; }
+  .netrow button:active { filter:brightness(.85); }
+  .netrow button:disabled { opacity:.5; }
+  .netinfo { font-size:12px; color:var(--muted); padding:0 2px; min-height:16px; word-break:break-word; }
+  .netinfo.warn { color:#ffc857; } .netinfo.err { color:var(--danger); }
+
   form.say { display:flex; gap:8px; }
   form.say .mic { flex:0 0 52px; border:1px solid var(--line); border-radius:12px; background:var(--card);
                   color:var(--txt); font-size:21px; padding:0; touch-action:none; user-select:none; -webkit-user-select:none; }
@@ -142,6 +159,31 @@
   <input type="range" id="mvol" min="0" max="100" value="75" aria-label="громкость">
   <span id="mvolval">75%</span>
 </div>
+
+<details class="netbox" id="netbox">
+  <summary>📶 Сеть робота <span id="netmode-badge">…</span></summary>
+  <div class="netrow">
+    <select id="netmode" aria-label="режим сети">
+      <option value="ap">Точка доступа «Picrawler»</option>
+      <option value="client">Локальная сеть (Wi-Fi роутер)</option>
+    </select>
+    <button type="button" id="netscan" title="Обновить список сетей">⟳</button>
+  </div>
+  <div class="netrow" id="netclientrow" hidden>
+    <select id="netsid" aria-label="сеть"></select>
+  </div>
+  <div class="netrow" id="netclientpw" hidden>
+    <input id="netpass" type="password" placeholder="пароль Wi-Fi сети" autocomplete="off">
+  </div>
+  <div class="netrow" id="netaprow">
+    <input id="napname" type="text" maxlength="32" placeholder="имя точки: Picrawler" autocomplete="off">
+    <input id="nappass" type="password" maxlength="63" placeholder="пароль (admin по умолч.)" autocomplete="off">
+  </div>
+  <div class="netrow">
+    <button type="button" id="netapply">Применить</button>
+  </div>
+  <div class="netinfo" id="netinfo"></div>
+</details>
 
 <form class="say" id="sayform" autocomplete="off">
   <button type="button" id="talk" class="mic" aria-label="Говорить" title="Нажмите, чтобы записать">🎤</button>
@@ -241,6 +283,106 @@
       flash("ошибка: " + e.message);
     }
   });
+
+  // ── WiFi mode: access point "Picrawler" <-> local network ───────
+  const netModeSel = $("#netmode"), netScanBtn = $("#netscan"), netApplyBtn = $("#netapply");
+  const netClientRow = $("#netclientrow"), netSidSel = $("#netsid"), netPassInp = $("#netpass");
+  const netApRow = $("#netaprow"), netApName = $("#napname"), netApPass = $("#nappass");
+  const netInfo = $("#netinfo"), netBadge = $("#netmode-badge");
+  let netState = null, netScanned = false;
+
+  function netSyncRows() {
+    const ap = netModeSel.value === "ap";
+    netClientRow.hidden = ap; netPassInp.closest(".netrow").hidden = ap;
+    netApRow.hidden = !ap;
+  }
+  function netSetInfo(msg, cls) { netInfo.textContent = msg || ""; netInfo.className = "netinfo" + (cls ? " " + cls : ""); }
+  function fillNetList(nets) {
+    const cur = netSidSel.value;
+    netSidSel.innerHTML = "";
+    (nets || []).forEach((n) => {
+      const o = document.createElement("option");
+      o.value = n.ssid;
+      o.textContent = n.ssid + "  " + (n.secured ? "🔒" : "open") + "  " + (n.signal || 0) + "%";
+      netSidSel.appendChild(o);
+    });
+    if (!netSidSel.options.length) {
+      const o = document.createElement("option");
+      o.value = ""; o.textContent = "сети не найдены — нажмите ⟳";
+      netSidSel.appendChild(o);
+    }
+    if (cur) netSidSel.value = cur;
+  }
+  function renderNet(st) {
+    if (!st) return;
+    netState = st;
+    const MODE_RU = { ap: "📡 точка доступа", client: "🏠 локальная сеть", none: "⚠ нет сети" };
+    netBadge.textContent = MODE_RU[st.mode] || "—";
+    if (st.mode && st.mode !== "none" && netModeSel.value !== st.mode) netModeSel.value = st.mode;
+    netSyncRows();
+    let line = "";
+    if (st.mode === "ap") {
+      line = "Сеть «" + (st.ap_ssid || "Picrawler") + "» · адрес " + (st.url || "") +
+             " · вход admin/admin" + (st.clients ? " · клиентов: " + st.clients : "");
+    } else if (st.mode === "client") {
+      line = "Подключён к «" + (st.connected_ssid || "?") + "» · адрес " + (st.url || st.ip || "—");
+    } else if (st.error) {
+      line = st.error;
+    }
+    if (!netApplyBtn.disabled) netSetInfo(line, st.mode === "none" ? "warn" : "");
+  }
+  netModeSel.addEventListener("change", netSyncRows);
+
+  netScanBtn.addEventListener("click", async () => {
+    netScanBtn.disabled = true; netSetInfo("сканирую сети…");
+    try {
+      const r = await fetch("/network?scan=1", { cache: "no-store" });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
+      renderNet(data);
+      fillNetList(data.networks);
+      netScanned = true;
+      netSetInfo("найдено сетей: " + (data.networks || []).length);
+    } catch (e) { netSetInfo("ошибка сканирования: " + e.message, "err"); }
+    finally { netScanBtn.disabled = false; }
+  });
+
+  netApplyBtn.addEventListener("click", async () => {
+    const mode = netModeSel.value;
+    const body = { mode };
+    if (mode === "client") {
+      body.ssid = netSidSel.value;
+      body.password = netPassInp.value;
+      if (!body.ssid) { netSetInfo("выберите сеть (или нажмите ⟳)", "warn"); return; }
+      if (!confirm("Переключить робота в локальную сеть «" + body.ssid + "»?\n" +
+                   "Страница закроется — откройте её по новому адресу робота.")) return;
+    } else {
+      if (netApName.value.trim()) body.ssid = netApName.value.trim();
+      if (netApPass.value) body.password = netApPass.value;
+      if (!confirm("Включить точку доступа «" + (body.ssid || (netState && netState.ap_ssid) || "Picrawler") + "»?\n" +
+                   "Телефон нужно будет подключить к этой Wi-Fi сети (пароль admin),\n" +
+                   "затем открыть https://192.168.4.1:8443")) return;
+    }
+    netApplyBtn.disabled = true; netSetInfo("переключаю сеть…");
+    let newUrl = null;
+    try {
+      const r = await fetch("/network", { method: "POST", headers: { "Content-Type": "application/json" },
+                                          body: JSON.stringify(body) });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
+      newUrl = data.new_url;
+      netSetInfo("готово. Открываю: " + (newUrl || "новый адрес робота") + " …");
+    } catch (e) {
+      if (String(e.message).indexOf("Failed to fetch") >= 0 || String(e.message).indexOf("NetworkError") >= 0) {
+        netSetInfo("сеть переключилась (связь потеряна). Откройте " +
+                   (mode === "ap" ? "https://192.168.4.1:8443 после подключения к точке" : "новый адрес робота"), "warn");
+      } else {
+        netSetInfo("ошибка: " + e.message, "err");
+      }
+    } finally { netApplyBtn.disabled = false; }
+    if (newUrl) setTimeout(() => { location.href = newUrl; }, 3000);
+  });
+  netSyncRows();
 
   // ── music player: dropdown + ▶/⏹ + volume ───────────────────────
   const mplay = $("#mplay"), mvol = $("#mvol"), mvolval = $("#mvolval");
@@ -396,6 +538,7 @@
       const say = await sayR.json();
       const st = await stR.json();
       renderLog(say.log || []);
+      if (st.network) renderNet(st.network);
       if (st.music) {
         musicPlaying = st.music.playing || null;
         showMusic();

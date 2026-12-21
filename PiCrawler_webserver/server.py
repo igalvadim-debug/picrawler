@@ -11,7 +11,10 @@ Endpoints (HTTP Basic auth or ?token=<password>):
   POST /say_audio?rate=  raw int16 mono PCM (phone microphone) -> GigaAM-v4
                          (Russian) -> same as /say; returns {"text": ...}
   POST /action           {"action": "forward*6"} -> queue a motion (last command wins)
-  GET  /status           {"busy": bool, "queued": int, "frame_age": seconds}
+  GET  /status           {"busy": bool, "queued": int, "frame_age": seconds, "network": {...}}
+  GET  /network          current network mode + visible WiFi list on request (?scan=1)
+  POST /network          {"mode":"ap"} | {"mode":"client","ssid":"..","password":".."}
+                         -> switch between the Picrawler hotspot and the local LAN
   GET  /manifest.webmanifest, /icon-192.png, /icon-512.png   (home screen app)
 
 Port, TLS certificate and password come from web/config.json (or
@@ -239,6 +242,7 @@ class WebControl:
                 self.ssl_context = (cert, key)
         self.app = Flask(__name__, static_folder=None)
         self.app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024     # 30 s phone audio
+        self._net_cache = None
         self._add_routes()
 
     # ── auth ─────────────────────────────────────────────────────────
@@ -265,6 +269,24 @@ class WebControl:
                 {"WWW-Authenticate": 'Basic realm="PiCrawler", charset="UTF-8"'},
             )
         return None
+
+    # ── network status (cached: nmcli calls are too slow for every poll) ──
+
+    NET_STATUS_TTL = 5.0
+
+    def _net_status(self):
+        nm = getattr(self.crawler, "net", None)
+        if nm is None:
+            return None
+        now = time.time()
+        cache = getattr(self, "_net_cache", None)
+        if cache is None or now - cache[0] >= self.NET_STATUS_TTL:
+            try:
+                cache = (now, nm.status())
+            except Exception as exc:
+                cache = (now, {"mode": None, "error": str(exc)})
+            self._net_cache = cache
+        return cache[1]
 
     # ── routes ───────────────────────────────────────────────────────
 
@@ -409,7 +431,38 @@ class WebControl:
             }
             if hasattr(self.crawler, "status"):
                 data.update(self.crawler.status())
+            net = self._net_status()
+            if net:
+                data["network"] = net
             return jsonify(data)
+
+        def _net():
+            nm = getattr(self.crawler, "net", None)
+            if nm is None:
+                return jsonify({"ok": False, "error": "network control not available"}), 503
+            return nm
+
+        def network_get():
+            nm = _net()
+            out = nm.status()
+            out["ok"] = True
+            if request.args.get("scan") in ("1", "true", "yes"):
+                out["networks"] = nm.scan()
+            return jsonify(out)
+
+        def network_post():
+            nm = _net()
+            data = request.get_json(silent=True) or {}
+            mode = str(data.get("mode") or "").strip().lower()
+            ssid = str(data.get("ssid") or "").strip()
+            password = str(data.get("password") or "")
+            try:
+                st = nm.apply_mode(mode, ssid=ssid, password=password)
+            except (ValueError, RuntimeError) as exc:
+                return jsonify({"ok": False, "error": str(exc)}), 400
+            # tell the page where to find us next (the address changes with the mode)
+            return jsonify({"ok": True, "switching": True, "new_url": st.get("url"),
+                            "mode": st.get("mode"), "ip": st.get("ip")})
 
         app.add_url_rule("/", "index", index)
         app.add_url_rule("/manifest.webmanifest", "manifest", manifest)
@@ -453,6 +506,8 @@ class WebControl:
         app.add_url_rule("/move", "move", move, methods=["POST"])
         app.add_url_rule("/music", "music", music, methods=["POST"])
         app.add_url_rule("/power", "power", power, methods=["POST"])
+        app.add_url_rule("/network", "network_get", network_get, methods=["GET"])
+        app.add_url_rule("/network", "network_post", network_post, methods=["POST"])
 
     # ── lifecycle ────────────────────────────────────────────────────
 

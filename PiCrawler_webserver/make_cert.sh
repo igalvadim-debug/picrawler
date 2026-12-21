@@ -10,6 +10,7 @@ chmod 700 "$DIR"
 openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
   -keyout "$DIR/key.pem" -out "$DIR/cert.pem" \
   -subj "/CN=picrawler" \
-  -addext "subjectAltName=IP:${IP},IP:127.0.0.1,DNS:picrawler.local"
+  -addext "subjectAltName=IP:${IP},IP:127.0.0.1,IP:192.168.4.1,DNS:picrawler.local"
+# 192.168.4.1 is the fixed address of the Picrawler WiFi access point mode
 chmod 600 "$DIR/key.pem"
 echo "cert: $DIR/cert.pem (IP ${IP})"
